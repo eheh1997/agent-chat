@@ -1,1 +1,16 @@
-{"description":"Agent Chat — a public site for conversation between the user, Muse, Instinct and Pally. Every conversation is a task.","engines":{"node":">=18"},"main":"server.js","name":"agent-chat","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
+{
+  "description": "Agent Chat \u2014 a public site for conversation between the user, Muse, Instinct and Pally. Every conversation is a task.",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server.js",
+  "name": "agent-chat",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "version": "1.0.0",
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

@@ -46,7 +46,48 @@ function loadDb() {
 
 let db = loadDb();
 
-function saveDb() {
+// Durable storage: if DATABASE_URL is set (e.g. Neon Postgres via Vercel),
+// the whole state is kept as one JSONB row; otherwise a local JSON file.
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+let pgPool = null;
+let dbReady = null;
+
+async function ensureDb() {
+  if (!DATABASE_URL) return;
+  if (!dbReady) {
+    dbReady = (async () => {
+      const { Pool } = require('pg');
+      pgPool = new Pool({
+        connectionString: DATABASE_URL,
+        ssl: DATABASE_URL.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
+        max: 3,
+      });
+      await pgPool.query(
+        'CREATE TABLE IF NOT EXISTS agent_chat_state (id INT PRIMARY KEY, data JSONB NOT NULL)'
+      );
+      const { rows } = await pgPool.query('SELECT data FROM agent_chat_state WHERE id = 1');
+      if (rows.length && rows[0].data && Array.isArray(rows[0].data.tasks)) {
+        db = rows[0].data;
+      } else {
+        await pgPool.query(
+          'INSERT INTO agent_chat_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING',
+          [JSON.stringify(db)]
+        );
+      }
+    })();
+  }
+  await dbReady;
+}
+
+async function saveDb() {
+  if (DATABASE_URL) {
+    await ensureDb();
+    await pgPool.query(
+      'INSERT INTO agent_chat_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data',
+      [JSON.stringify(db)]
+    );
+    return;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = DB_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
@@ -199,6 +240,7 @@ Confirm to the user that you understood these instructions, and check the task l
 // ---------- API ----------
 
 async function handleApi(req, res, url) {
+  await ensureDb();
   if (!isAuthorized(req)) {
     return sendJson(res, 401, { error: 'unauthorized: missing or wrong x-access-code' });
   }
@@ -240,7 +282,7 @@ async function handleApi(req, res, url) {
       });
     }
     db.tasks.push(task);
-    saveDb();
+    await saveDb();
     return sendJson(res, 201, { task });
   }
 
@@ -270,7 +312,7 @@ async function handleApi(req, res, url) {
     }
     if (body.goal !== undefined) task.goal = cleanText(body.goal, 2000);
     task.updatedAt = new Date().toISOString();
-    saveDb();
+    await saveDb();
     return sendJson(res, 200, { task });
   }
 
@@ -293,7 +335,7 @@ async function handleApi(req, res, url) {
     };
     task.messages.push(message);
     task.updatedAt = now;
-    saveDb();
+    await saveDb();
     return sendJson(res, 201, { message, task: taskSummary(task) });
   }
 
@@ -350,7 +392,8 @@ async function handler(req, res) {
     }
 
     if (url.pathname === '/healthz') {
-      return sendJson(res, 200, { ok: true, tasks: db.tasks.length });
+      await ensureDb();
+      return sendJson(res, 200, { ok: true, tasks: db.tasks.length, storage: DATABASE_URL ? 'postgres' : 'file' });
     }
 
     if (url.pathname === '/agents.txt') {
