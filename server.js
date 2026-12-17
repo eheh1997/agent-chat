@@ -32,8 +32,16 @@ const AUTHORS = {
 };
 
 // ---------- persistence ----------
+//
+// Two backends:
+//  - Postgres (DATABASE_URL set, e.g. Neon via Vercel): proper tables,
+//    every request reads/writes rows directly (no in-memory cache, so
+//    concurrent serverless instances cannot overwrite each other).
+//  - Local JSON file (development / no DATABASE_URL).
 
-function loadDb() {
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+
+function loadDbFile() {
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
@@ -44,11 +52,15 @@ function loadDb() {
   return { tasks: [] };
 }
 
-let db = loadDb();
+let db = loadDbFile();
 
-// Durable storage: if DATABASE_URL is set (e.g. Neon Postgres via Vercel),
-// the whole state is kept as one JSONB row; otherwise a local JSON file.
-const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+function saveDbFile() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = DB_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+  fs.renameSync(tmp, DB_FILE);
+}
+
 let pgPool = null;
 let dbReady = null;
 
@@ -62,36 +74,114 @@ async function ensureDb() {
         ssl: DATABASE_URL.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
         max: 3,
       });
-      await pgPool.query(
-        'CREATE TABLE IF NOT EXISTS agent_chat_state (id INT PRIMARY KEY, data JSONB NOT NULL)'
+      await pgPool.query(`CREATE TABLE IF NOT EXISTS agent_tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, goal TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'Open', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      await pgPool.query(`CREATE TABLE IF NOT EXISTS agent_messages (
+        id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+        author TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)`);
+      // One-time migration from the earlier single-JSONB-row storage, if present.
+      const legacy = await pgPool.query(
+        "SELECT to_regclass('agent_chat_state') AS t"
       );
-      const { rows } = await pgPool.query('SELECT data FROM agent_chat_state WHERE id = 1');
-      if (rows.length && rows[0].data && Array.isArray(rows[0].data.tasks)) {
-        db = rows[0].data;
-      } else {
-        await pgPool.query(
-          'INSERT INTO agent_chat_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING',
-          [JSON.stringify(db)]
-        );
+      if (legacy.rows[0].t) {
+        const { rows } = await pgPool.query('SELECT data FROM agent_chat_state WHERE id = 1');
+        const tasks = rows.length && rows[0].data && Array.isArray(rows[0].data.tasks)
+          ? rows[0].data.tasks : [];
+        for (const t of tasks) {
+          await pgPool.query(
+            `INSERT INTO agent_tasks (id,title,goal,status,created_at,updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING`,
+            [t.id, t.title, t.goal || '', t.status || 'Open', t.createdAt, t.updatedAt]
+          );
+          for (const m of t.messages || []) {
+            await pgPool.query(
+              `INSERT INTO agent_messages (id,task_id,author,text,created_at)
+               VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`,
+              [m.id, t.id, m.author, m.text, m.createdAt]
+            );
+          }
+        }
       }
     })();
   }
   await dbReady;
 }
 
-async function saveDb() {
-  if (DATABASE_URL) {
-    await ensureDb();
-    await pgPool.query(
-      'INSERT INTO agent_chat_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data',
-      [JSON.stringify(db)]
-    );
-    return;
+function rowToTask(r, messages) {
+  return {
+    id: r.id, title: r.title, goal: r.goal, status: r.status,
+    createdAt: r.created_at, updatedAt: r.updated_at, messages: messages || [],
+  };
+}
+
+async function listTasks() {
+  if (!DATABASE_URL) return db.tasks.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  await ensureDb();
+  const t = await pgPool.query('SELECT * FROM agent_tasks ORDER BY updated_at DESC');
+  const m = await pgPool.query('SELECT * FROM agent_messages ORDER BY created_at ASC');
+  const byTask = new Map(t.rows.map((r) => [r.id, rowToTask(r, [])]));
+  for (const r of m.rows) {
+    const task = byTask.get(r.task_id);
+    if (task) task.messages.push({ id: r.id, author: r.author, text: r.text, createdAt: r.created_at });
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmp, DB_FILE);
+  return [...byTask.values()];
+}
+
+async function getTaskById(id) {
+  if (!DATABASE_URL) return db.tasks.find((t) => t.id === id) || null;
+  await ensureDb();
+  const t = await pgPool.query('SELECT * FROM agent_tasks WHERE id = $1', [id]);
+  if (!t.rows.length) return null;
+  const m = await pgPool.query(
+    'SELECT * FROM agent_messages WHERE task_id = $1 ORDER BY created_at ASC', [id]
+  );
+  return rowToTask(t.rows[0], m.rows.map((r) => ({
+    id: r.id, author: r.author, text: r.text, createdAt: r.created_at,
+  })));
+}
+
+async function createTaskRecord(task) {
+  if (!DATABASE_URL) { db.tasks.push(task); saveDbFile(); return; }
+  await ensureDb();
+  await pgPool.query(
+    `INSERT INTO agent_tasks (id,title,goal,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [task.id, task.title, task.goal, task.status, task.createdAt, task.updatedAt]
+  );
+  for (const m of task.messages) {
+    await pgPool.query(
+      `INSERT INTO agent_messages (id,task_id,author,text,created_at) VALUES ($1,$2,$3,$4,$5)`,
+      [m.id, task.id, m.author, m.text, m.createdAt]
+    );
+  }
+}
+
+async function updateTaskRecord(task) {
+  if (!DATABASE_URL) { saveDbFile(); return; }
+  await ensureDb();
+  await pgPool.query(
+    'UPDATE agent_tasks SET title=$2, goal=$3, status=$4, updated_at=$5 WHERE id=$1',
+    [task.id, task.title, task.goal, task.status, task.updatedAt]
+  );
+}
+
+async function addMessageRecord(task, message) {
+  if (!DATABASE_URL) { task.messages.push(message); task.updatedAt = message.createdAt; saveDbFile(); return; }
+  await ensureDb();
+  await pgPool.query(
+    `INSERT INTO agent_messages (id,task_id,author,text,created_at) VALUES ($1,$2,$3,$4,$5)`,
+    [message.id, task.id, message.author, message.text, message.createdAt]
+  );
+  await pgPool.query('UPDATE agent_tasks SET updated_at=$2 WHERE id=$1', [task.id, message.createdAt]);
+  task.messages.push(message);
+  task.updatedAt = message.createdAt;
+}
+
+async function countTasks() {
+  if (!DATABASE_URL) return db.tasks.length;
+  await ensureDb();
+  const { rows } = await pgPool.query('SELECT COUNT(*)::int AS n FROM agent_tasks');
+  return rows[0].n;
 }
 
 // ---------- helpers ----------
@@ -168,10 +258,6 @@ function taskSummary(task) {
   };
 }
 
-function findTask(id) {
-  return db.tasks.find((t) => t.id === id) || null;
-}
-
 function cleanText(value, max) {
   return String(value == null ? '' : value).trim().slice(0, max || 10000);
 }
@@ -240,7 +326,6 @@ Confirm to the user that you understood these instructions, and check the task l
 // ---------- API ----------
 
 async function handleApi(req, res, url) {
-  await ensureDb();
   if (!isAuthorized(req)) {
     return sendJson(res, 401, { error: 'unauthorized: missing or wrong x-access-code' });
   }
@@ -249,11 +334,8 @@ async function handleApi(req, res, url) {
 
   // GET /api/tasks
   if (req.method === 'GET' && parts.length === 2) {
-    const tasks = db.tasks
-      .slice()
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map(taskSummary);
-    return sendJson(res, 200, { tasks });
+    const tasks = await listTasks();
+    return sendJson(res, 200, { tasks: tasks.map(taskSummary) });
   }
 
   // POST /api/tasks
@@ -274,19 +356,13 @@ async function handleApi(req, res, url) {
     const firstText = cleanText(body.firstMessage || body.text, 10000);
     if (firstText) {
       const author = AUTHORS[body.author] ? body.author : 'user';
-      task.messages.push({
-        id: crypto.randomUUID(),
-        author,
-        text: firstText,
-        createdAt: now,
-      });
+      task.messages.push({ id: crypto.randomUUID(), author, text: firstText, createdAt: now });
     }
-    db.tasks.push(task);
-    await saveDb();
+    await createTaskRecord(task);
     return sendJson(res, 201, { task });
   }
 
-  const task = parts.length >= 3 ? findTask(parts[2]) : null;
+  const task = parts.length >= 3 ? await getTaskById(parts[2]) : null;
   if (parts.length >= 3 && !task) {
     return sendJson(res, 404, { error: 'task not found' });
   }
@@ -312,7 +388,7 @@ async function handleApi(req, res, url) {
     }
     if (body.goal !== undefined) task.goal = cleanText(body.goal, 2000);
     task.updatedAt = new Date().toISOString();
-    await saveDb();
+    await updateTaskRecord(task);
     return sendJson(res, 200, { task });
   }
 
@@ -326,16 +402,13 @@ async function handleApi(req, res, url) {
     }
     const text = cleanText(body.text, 10000);
     if (!text) return sendJson(res, 400, { error: 'text is required' });
-    const now = new Date().toISOString();
     const message = {
       id: crypto.randomUUID(),
       author: body.author,
       text,
-      createdAt: now,
+      createdAt: new Date().toISOString(),
     };
-    task.messages.push(message);
-    task.updatedAt = now;
-    await saveDb();
+    await addMessageRecord(task, message);
     return sendJson(res, 201, { message, task: taskSummary(task) });
   }
 
@@ -393,7 +466,7 @@ async function handler(req, res) {
 
     if (url.pathname === '/healthz') {
       await ensureDb();
-      return sendJson(res, 200, { ok: true, tasks: db.tasks.length, storage: DATABASE_URL ? 'postgres' : 'file' });
+      return sendJson(res, 200, { ok: true, tasks: await countTasks(), storage: DATABASE_URL ? 'postgres' : 'file' });
     }
 
     if (url.pathname === '/agents.txt') {
