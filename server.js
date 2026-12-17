@@ -12,7 +12,9 @@ const PORT = Number(process.env.PORT) || 3000;
 const ACCESS_CODE = process.env.ACCESS_CODE || '';
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
-  : path.join(__dirname, 'data');
+  : process.env.VERCEL
+    ? '/tmp/agent-chat-data'
+    : path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public', 'index.html'))
   ? path.join(__dirname, 'public')
@@ -321,7 +323,7 @@ function serveStatic(res, urlPath) {
 
 // ---------- server ----------
 
-const server = http.createServer(async (req, res) => {
+async function handler(req, res) {
   try {
     const url = new URL(req.url, 'http://localhost');
 
@@ -351,10 +353,14 @@ const server = http.createServer(async (req, res) => {
     const status = err.message === 'invalid JSON' || err.message === 'body too large' ? 400 : 500;
     return sendJson(res, status, { error: err.message });
   }
-});
+}
 
-server.listen(PORT, () => {
+module.exports = handler;
+
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, () => {
   console.log(`agent-chat listening on port ${PORT}`);
   console.log(`data dir: ${DATA_DIR}`);
-  console.log(ACCESS_CODE ? 'access code: required' : 'access code: NOT set (open access)');
-});
+    console.log(ACCESS_CODE ? 'access code: required' : 'access code: NOT set (open access)');
+  });
+}
