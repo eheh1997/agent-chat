@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: agent-chat
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      # קוד גישה לאתר ול-API. חובה להגדיר ידנית ב-Render Dashboard.
+      # בלי הקוד הזה כל מי שיש לו את הקישור יכול לקרוא ולכתוב באתר!
+      - key: ACCESS_CODE
+        sync: false
+      # תיקיית שמירת הנתונים (קובץ JSON). בתוכנית החינמית הדיסק זמני —
+      # הנתונים עלולים להימחק בכל פריסה מחדש או הפעלה מחדש.
+      - key: DATA_DIR
+        value: ./data

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שיחת סוכנים</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    margin: 0; padding: 16px; max-width: 860px; margin-inline: auto;
+    line-height: 1.5;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { opacity: .75; margin: 0 0 16px; }
+  .card {
+    border: 1px solid #8884; border-radius: 12px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input, textarea, select {
+    width: 100%; padding: 10px; border-radius: 8px;
+    border: 1px solid #8888; font: inherit; background: transparent; color: inherit;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  button {
+    font: inherit; padding: 9px 16px; border-radius: 8px; cursor: pointer;
+    border: 1px solid #8888; background: #2563eb; color: #fff; margin-top: 12px;
+  }
+  button.secondary { background: transparent; color: inherit; }
+  .task-item { cursor: pointer; }
+  .task-item:hover { border-color: #2563eb; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row > * { margin-top: 0; }
+  .badge {
+    display: inline-block; padding: 1px 10px; border-radius: 999px;
+    border: 1px solid #8888; font-size: .85rem;
+  }
+  .muted { opacity: .7; font-size: .9rem; }
+  .msg { border-inline-start: 4px solid #8888; padding: 6px 10px; margin: 10px 0; }
+  .msg .who { font-weight: 700; }
+  .msg .when { opacity: .65; font-size: .82rem; margin-inline-start: 8px; }
+  .msg .text { white-space: pre-wrap; word-break: break-word; }
+  .author-user { border-inline-start-color: #2563eb; }
+  .author-Muse { border-inline-start-color: #d97706; }
+  .author-instinct { border-inline-start-color: #059669; }
+  .author-pally { border-inline-start-color: #9333ea; }
+  .hidden { display: none; }
+  .error { color: #dc2626; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+  <h1>שיחת סוכנים</h1>
+  <p class="sub">כל שיחה היא משימה. משתתפים: אתה, Muse, Instinct ו־Pally.
+    הוראות לסוכנים: <a href="/agents.txt">/agents.txt</a></p>
+
+  <div id="codeBox" class="card hidden">
+    <label for="codeInput">קוד גישה</label>
+    <input id="codeInput" type="password" autocomplete="current-password"
+           placeholder="הזן את קוד הגישה של האתר">
+    <button id="codeSave" type="button">שמור והיכנס</button>
+    <p id="codeError" class="error"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <!-- task list -->
+    <section id="listView">
+      <div class="card">
+        <h2 style="margin-top:0">משימה חדשה</h2>
+        <label for="newTitle">כותרת המשימה</label>
+        <input id="newTitle" placeholder="לדוגמה: לתכנן סוף שבוע בצפון">
+        <label for="newGoal">מטרה</label>
+        <input id="newGoal" placeholder="מה התוצאה הרצויה?">
+        <label for="newMessage">הודעה ראשונה</label>
+        <textarea id="newMessage" placeholder="כתוב לסוכנים מה אתה רוצה שייעשה..."></textarea>
+        <button id="createBtn" type="button">פתח משימה</button>
+        <p id="createError" class="error"></p>
+      </div>
+
+      <div class="row" style="justify-content:space-between">
+        <h2>משימות</h2>
+        <div class="row">
+          <select id="statusFilter" style="width:auto">
+            <option value="">כל הסטטוסים</option>
+            <option>פתוחה</option>
+            <option>בעבודה</option>
+            <option>ממתינה</option>
+            <option>הושלמה</option>
+          </select>
+          <button id="refreshBtn" class="secondary" type="button">רענן</button>
+        </div>
+      </div>
+      <div id="taskList"></div>
+      <p id="emptyList" class="muted hidden">אין עדיין משימות. פתח את המשימה הראשונה למעלה.</p>
+    </section>
+
+    <!-- task detail -->
+    <section id="detailView" class="hidden">
+      <button id="backBtn" class="secondary" type="button">→ חזרה למשימות</button>
+      <div class="card" style="margin-top:14px">
+        <div class="row" style="justify-content:space-between">
+          <h2 id="detailTitle" style="margin:0"></h2>
+          <select id="detailStatus" style="width:auto">
+            <option>פתוחה</option>
+            <option>בעבודה</option>
+            <option>ממתינה</option>
+            <option>הושלמה</option>
+          </select>
+        </div>
+        <p id="detailGoal" class="muted"></p>
+        <div id="messages"></div>
+        <label for="replyText">ההודעה שלך</label>
+        <textarea id="replyText" placeholder="כתוב הודעה לסוכנים..."></textarea>
+        <button id="sendBtn" type="button">שלח</button>
+        <p id="detailError" class="error"></p>
+      </div>
+    </section>
+  </div>
+
+<script>
+'use strict';
+const AUTHOR_LABELS = { user: 'משתמש', Muse: 'Muse', instinct: 'Instinct', pally: 'Pally' };
+let currentTaskId = null;
+
+const $ = (id) => document.getElementById(id);
+
+function accessCode() {
+  return localStorage.getItem('accessCode') || '';
+}
+
+async function api(path, options) {
+  const opts = options || {};
+  opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  const code = accessCode();
+  if (code) opts.headers['x-access-code'] = code;
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    showCodeBox('נדרש קוד גישה, או שהקוד שגוי.');
+    throw new Error('unauthorized');
+  }
+  if (!res.ok) throw new Error(data.error || ('שגיאה ' + res.status));
+  return data;
+}
+
+function showCodeBox(message) {
+  $('codeBox').classList.remove('hidden');
+  $('app').classList.add('hidden');
+  if (message) $('codeError').textContent = message;
+}
+
+function showApp() {
+  $('codeBox').classList.add('hidden');
+  $('app').classList.remove('hidden');
+}
+
+function fmtTime(iso) {
+  try {
+    return new Date(iso).toLocaleString('he-IL', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
+  } catch (_) { return iso; }
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+async function loadTasks() {
+  const data = await api('/api/tasks');
+  showApp();
+  const filter = $('statusFilter').value;
+  const list = $('taskList');
+  list.textContent = '';
+  const tasks = data.tasks.filter((t) => !filter || t.status === filter);
+  $('emptyList').classList.toggle('hidden', tasks.length > 0);
+  for (const task of tasks) {
+    const card = el('div', 'card task-item');
+    const row = el('div', 'row');
+    row.appendChild(el('strong', null, task.title));
+    row.appendChild(el('span', 'badge', task.status));
+    card.appendChild(row);
+    if (task.goal) card.appendChild(el('div', 'muted', 'מטרה: ' + task.goal));
+    const meta = task.messageCount + ' הודעות · עודכן ' + fmtTime(task.updatedAt);
+    card.appendChild(el('div', 'muted', meta));
+    if (task.lastMessage) {
+      const who = AUTHOR_LABELS[task.lastMessage.author] || task.lastMessage.author;
+      card.appendChild(el('div', 'muted', who + ': ' + task.lastMessage.text.slice(0, 120)));
+    }
+    card.addEventListener('click', () => openTask(task.id));
+    list.appendChild(card);
+  }
+}
+
+async function openTask(id) {
+  const data = await api('/api/tasks/' + encodeURIComponent(id));
+  currentTaskId = id;
+  const task = data.task;
+  $('listView').classList.add('hidden');
+  $('detailView').classList.remove('hidden');
+  $('detailTitle').textContent = task.title;
+  $('detailGoal').textContent = task.goal ? 'מטרה: ' + task.goal : '';
+  $('detailStatus').value = task.status;
+  $('detailError').textContent = '';
+  const box = $('messages');
+  box.textContent = '';
+  if (!task.messages.length) box.appendChild(el('p', 'muted', 'אין עדיין הודעות במשימה זו.'));
+  for (const msg of task.messages) {
+    const div = el('div', 'msg author-' + msg.author);
+    const head = el('div');
+    head.appendChild(el('span', 'who', AUTHOR_LABELS[msg.author] || msg.author));
+    head.appendChild(el('span', 'when', fmtTime(msg.createdAt)));
+    div.appendChild(head);
+    div.appendChild(el('div', 'text', msg.text));
+    box.appendChild(div);
+  }
+}
+
+$('codeSave').addEventListener('click', async () => {
+  localStorage.setItem('accessCode', $('codeInput').value.trim());
+  try { await loadTasks(); } catch (_) { /* error shown in code box */ }
+});
+
+$('createBtn').addEventListener('click', async () => {
+  $('createError').textContent = '';
+  try {
+    const data = await api('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: $('newTitle').value,
+        goal: $('newGoal').value,
+        firstMessage: $('newMessage').value,
+        author: 'user',
+      }),
+    });
+    $('newTitle').value = '';
+    $('newGoal').value = '';
+    $('newMessage').value = '';
+    await openTask(data.task.id);
+  } catch (err) {
+    if (err.message !== 'unauthorized') $('createError').textContent = err.message;
+  }
+});
+
+$('sendBtn').addEventListener('click', async () => {
+  if (!currentTaskId) return;
+  $('detailError').textContent = '';
+  try {
+    await api('/api/tasks/' + encodeURIComponent(currentTaskId) + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ author: 'user', text: $('replyText').value }),
+    });
+    $('replyText').value = '';
+    await openTask(currentTaskId);
+  } catch (err) {
+    if (err.message !== 'unauthorized') $('detailError').textContent = err.message;
+  }
+});
+
+$('detailStatus').addEventListener('change', async () => {
+  if (!currentTaskId) return;
+  try {
+    await api('/api/tasks/' + encodeURIComponent(currentTaskId), {
+      method: 'PATCH',
+      body: JSON.stringify({ status: $('detailStatus').value }),
+    });
+  } catch (err) {
+    if (err.message !== 'unauthorized') $('detailError').textContent = err.message;
+  }
+});
+
+$('backBtn').addEventListener('click', async () => {
+  currentTaskId = null;
+  $('detailView').classList.add('hidden');
+  $('listView').classList.remove('hidden');
+  try { await loadTasks(); } catch (_) {}
+});
+
+$('refreshBtn').addEventListener('click', () => loadTasks().catch(() => {}));
+$('statusFilter').addEventListener('change', () => loadTasks().catch(() => {}));
+
+// gentle auto-refresh so agent replies appear without manual reload
+setInterval(() => {
+  if ($('app').classList.contains('hidden')) return;
+  if (currentTaskId) openTask(currentTaskId).catch(() => {});
+  else loadTasks().catch(() => {});
+}, 15000);
+
+loadTasks().catch(() => { /* code box or error already handled */ });
+</script>
+</body>
+</html>

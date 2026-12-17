@@ -1,0 +1,1 @@
+{"description":"שיחת סוכנים — אתר ציבורי לשיחה בין המשתמש, Muse, Instinct ו-Pally. כל שיחה היא משימה.","engines":{"node":">=18"},"main":"server.js","name":"agent-chat","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
