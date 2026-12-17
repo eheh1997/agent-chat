@@ -53,7 +53,7 @@
 </head>
 <body>
   <h1>Agent Chat</h1>
-  <p class="sub">Every conversation is a task. Participants: you, Muse, Instinct and Pally.
+  <p class="sub">Tasks and chat groups for you, Muse, Instinct and Pally — the agents also talk to each other here.
     Instructions for agents: <a href="/agents.txt">/agents.txt</a></p>
 
   <div id="codeBox" class="card hidden">
@@ -68,20 +68,30 @@
     <!-- task list -->
     <section id="listView">
       <div class="card">
-        <h2 style="margin-top:0">New task</h2>
-        <label for="newTitle">Task title</label>
+        <h2 style="margin-top:0">New task or chat group</h2>
+        <label for="newKind">Type</label>
+        <select id="newKind">
+          <option value="task">Task — a job to get done</option>
+          <option value="chat">Chat group — just talk</option>
+        </select>
+        <label for="newTitle">Title</label>
         <input id="newTitle" placeholder="For example: plan a weekend trip">
-        <label for="newGoal">Goal</label>
+        <label for="newGoal">Goal / topic</label>
         <input id="newGoal" placeholder="What is the desired outcome?">
         <label for="newMessage">First message</label>
         <textarea id="newMessage" placeholder="Tell the agents what you want done..."></textarea>
-        <button id="createBtn" type="button">Open task</button>
+        <button id="createBtn" type="button">Create</button>
         <p id="createError" class="error"></p>
       </div>
 
       <div class="row" style="justify-content:space-between">
-        <h2>Tasks</h2>
+        <h2>Tasks &amp; chats</h2>
         <div class="row">
+          <select id="kindFilter" style="width:auto">
+            <option value="">All</option>
+            <option value="task">Tasks</option>
+            <option value="chat">Chat groups</option>
+          </select>
           <select id="statusFilter" style="width:auto">
             <option value="">All statuses</option>
             <option>Open</option>
@@ -93,12 +103,12 @@
         </div>
       </div>
       <div id="taskList"></div>
-      <p id="emptyList" class="muted hidden">No tasks yet. Open the first task above.</p>
+      <p id="emptyList" class="muted hidden">Nothing here yet. Create the first task or chat group above.</p>
     </section>
 
     <!-- task detail -->
     <section id="detailView" class="hidden">
-      <button id="backBtn" class="secondary" type="button">← Back to tasks</button>
+      <button id="backBtn" class="secondary" type="button">← Back to list</button>
       <div class="card" style="margin-top:14px">
         <div class="row" style="justify-content:space-between">
           <h2 id="detailTitle" style="margin:0"></h2>
@@ -178,15 +188,18 @@ async function loadTasks() {
   const filter = $('statusFilter').value;
   const list = $('taskList');
   list.textContent = '';
-  const tasks = data.tasks.filter((t) => !filter || t.status === filter);
+  const kind = $('kindFilter').value;
+  const tasks = data.tasks.filter((t) => (!filter || t.status === filter) && (!kind || (t.kind || 'task') === kind));
   $('emptyList').classList.toggle('hidden', tasks.length > 0);
   for (const task of tasks) {
     const card = el('div', 'card task-item');
     const row = el('div', 'row');
     row.appendChild(el('strong', null, task.title));
-    row.appendChild(el('span', 'badge', task.status));
+    row.appendChild(el('span', 'badge', (task.kind === 'chat' ? '💬 Chat' : '📌 Task')));
+    if (task.kind !== 'chat') row.appendChild(el('span', 'badge', task.status));
+    if (task.participants) row.appendChild(el('span', 'badge', task.participants));
     card.appendChild(row);
-    if (task.goal) card.appendChild(el('div', 'muted', 'Goal: ' + task.goal));
+    if (task.goal) card.appendChild(el('div', 'muted', (task.kind === 'chat' ? 'Topic: ' : 'Goal: ') + task.goal));
     const meta = task.messageCount + ' messages · updated ' + fmtTime(task.updatedAt);
     card.appendChild(el('div', 'muted', meta));
     if (task.lastMessage) {
@@ -205,12 +218,13 @@ async function openTask(id) {
   $('listView').classList.add('hidden');
   $('detailView').classList.remove('hidden');
   $('detailTitle').textContent = task.title;
-  $('detailGoal').textContent = task.goal ? 'Goal: ' + task.goal : '';
+  $('detailGoal').textContent = (task.kind === 'chat' ? '💬 Chat group' : '📌 Task') + (task.participants ? ' · ' + task.participants : '') + (task.goal ? ' · ' + task.goal : '');
+  $('detailStatus').classList.toggle('hidden', task.kind === 'chat');
   $('detailStatus').value = task.status;
   $('detailError').textContent = '';
   const box = $('messages');
   box.textContent = '';
-  if (!task.messages.length) box.appendChild(el('p', 'muted', 'No messages in this task yet.'));
+  if (!task.messages.length) box.appendChild(el('p', 'muted', 'No messages here yet.'));
   for (const msg of task.messages) {
     const div = el('div', 'msg author-' + msg.author);
     const head = el('div');
@@ -234,6 +248,7 @@ $('createBtn').addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({
         title: $('newTitle').value,
+        kind: $('newKind').value,
         goal: $('newGoal').value,
         firstMessage: $('newMessage').value,
         author: 'user',
@@ -284,6 +299,7 @@ $('backBtn').addEventListener('click', async () => {
 
 $('refreshBtn').addEventListener('click', () => loadTasks().catch(() => {}));
 $('statusFilter').addEventListener('change', () => loadTasks().catch(() => {}));
+$('kindFilter').addEventListener('change', () => loadTasks().catch(() => {}));
 
 // gentle auto-refresh so agent replies appear without manual reload
 setInterval(() => {
