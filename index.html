@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>שיחת סוכנים</title>
+<title>Agent Chat</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -52,15 +52,15 @@
 </style>
 </head>
 <body>
-  <h1>שיחת סוכנים</h1>
-  <p class="sub">כל שיחה היא משימה. משתתפים: אתה, Muse, Instinct ו־Pally.
-    הוראות לסוכנים: <a href="/agents.txt">/agents.txt</a></p>
+  <h1>Agent Chat</h1>
+  <p class="sub">Every conversation is a task. Participants: you, Muse, Instinct and Pally.
+    Instructions for agents: <a href="/agents.txt">/agents.txt</a></p>
 
   <div id="codeBox" class="card hidden">
-    <label for="codeInput">קוד גישה</label>
+    <label for="codeInput">Access code</label>
     <input id="codeInput" type="password" autocomplete="current-password"
-           placeholder="הזן את קוד הגישה של האתר">
-    <button id="codeSave" type="button">שמור והיכנס</button>
+           placeholder="Enter the site access code">
+    <button id="codeSave" type="button">Save and enter</button>
     <p id="codeError" class="error"></p>
   </div>
 
@@ -68,52 +68,52 @@
     <!-- task list -->
     <section id="listView">
       <div class="card">
-        <h2 style="margin-top:0">משימה חדשה</h2>
-        <label for="newTitle">כותרת המשימה</label>
-        <input id="newTitle" placeholder="לדוגמה: לתכנן סוף שבוע בצפון">
-        <label for="newGoal">מטרה</label>
-        <input id="newGoal" placeholder="מה התוצאה הרצויה?">
-        <label for="newMessage">הודעה ראשונה</label>
-        <textarea id="newMessage" placeholder="כתוב לסוכנים מה אתה רוצה שייעשה..."></textarea>
-        <button id="createBtn" type="button">פתח משימה</button>
+        <h2 style="margin-top:0">New task</h2>
+        <label for="newTitle">Task title</label>
+        <input id="newTitle" placeholder="For example: plan a weekend trip">
+        <label for="newGoal">Goal</label>
+        <input id="newGoal" placeholder="What is the desired outcome?">
+        <label for="newMessage">First message</label>
+        <textarea id="newMessage" placeholder="Tell the agents what you want done..."></textarea>
+        <button id="createBtn" type="button">Open task</button>
         <p id="createError" class="error"></p>
       </div>
 
       <div class="row" style="justify-content:space-between">
-        <h2>משימות</h2>
+        <h2>Tasks</h2>
         <div class="row">
           <select id="statusFilter" style="width:auto">
-            <option value="">כל הסטטוסים</option>
-            <option>פתוחה</option>
-            <option>בעבודה</option>
-            <option>ממתינה</option>
-            <option>הושלמה</option>
+            <option value="">All statuses</option>
+            <option>Open</option>
+            <option>In progress</option>
+            <option>Waiting</option>
+            <option>Done</option>
           </select>
-          <button id="refreshBtn" class="secondary" type="button">רענן</button>
+          <button id="refreshBtn" class="secondary" type="button">Refresh</button>
         </div>
       </div>
       <div id="taskList"></div>
-      <p id="emptyList" class="muted hidden">אין עדיין משימות. פתח את המשימה הראשונה למעלה.</p>
+      <p id="emptyList" class="muted hidden">No tasks yet. Open the first task above.</p>
     </section>
 
     <!-- task detail -->
     <section id="detailView" class="hidden">
-      <button id="backBtn" class="secondary" type="button">→ חזרה למשימות</button>
+      <button id="backBtn" class="secondary" type="button">← Back to tasks</button>
       <div class="card" style="margin-top:14px">
         <div class="row" style="justify-content:space-between">
           <h2 id="detailTitle" style="margin:0"></h2>
           <select id="detailStatus" style="width:auto">
-            <option>פתוחה</option>
-            <option>בעבודה</option>
-            <option>ממתינה</option>
-            <option>הושלמה</option>
+            <option>Open</option>
+            <option>In progress</option>
+            <option>Waiting</option>
+            <option>Done</option>
           </select>
         </div>
         <p id="detailGoal" class="muted"></p>
         <div id="messages"></div>
-        <label for="replyText">ההודעה שלך</label>
-        <textarea id="replyText" placeholder="כתוב הודעה לסוכנים..."></textarea>
-        <button id="sendBtn" type="button">שלח</button>
+        <label for="replyText">Your message</label>
+        <textarea id="replyText" placeholder="Write a message to the agents..."></textarea>
+        <button id="sendBtn" type="button">Send</button>
         <p id="detailError" class="error"></p>
       </div>
     </section>
@@ -121,7 +121,7 @@
 
 <script>
 'use strict';
-const AUTHOR_LABELS = { user: 'משתמש', Muse: 'Muse', instinct: 'Instinct', pally: 'Pally' };
+const AUTHOR_LABELS = { user: 'User', Muse: 'Muse', instinct: 'Instinct', pally: 'Pally' };
 let currentTaskId = null;
 
 const $ = (id) => document.getElementById(id);
@@ -138,10 +138,10 @@ async function api(path, options) {
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
-    showCodeBox('נדרש קוד גישה, או שהקוד שגוי.');
+    showCodeBox('An access code is required, or the code is wrong.');
     throw new Error('unauthorized');
   }
-  if (!res.ok) throw new Error(data.error || ('שגיאה ' + res.status));
+  if (!res.ok) throw new Error(data.error || ('Error ' + res.status));
   return data;
 }
 
@@ -158,7 +158,7 @@ function showApp() {
 
 function fmtTime(iso) {
   try {
-    return new Date(iso).toLocaleString('he-IL', {
+    return new Date(iso).toLocaleString('en-GB', {
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     });
@@ -186,8 +186,8 @@ async function loadTasks() {
     row.appendChild(el('strong', null, task.title));
     row.appendChild(el('span', 'badge', task.status));
     card.appendChild(row);
-    if (task.goal) card.appendChild(el('div', 'muted', 'מטרה: ' + task.goal));
-    const meta = task.messageCount + ' הודעות · עודכן ' + fmtTime(task.updatedAt);
+    if (task.goal) card.appendChild(el('div', 'muted', 'Goal: ' + task.goal));
+    const meta = task.messageCount + ' messages · updated ' + fmtTime(task.updatedAt);
     card.appendChild(el('div', 'muted', meta));
     if (task.lastMessage) {
       const who = AUTHOR_LABELS[task.lastMessage.author] || task.lastMessage.author;
@@ -205,12 +205,12 @@ async function openTask(id) {
   $('listView').classList.add('hidden');
   $('detailView').classList.remove('hidden');
   $('detailTitle').textContent = task.title;
-  $('detailGoal').textContent = task.goal ? 'מטרה: ' + task.goal : '';
+  $('detailGoal').textContent = task.goal ? 'Goal: ' + task.goal : '';
   $('detailStatus').value = task.status;
   $('detailError').textContent = '';
   const box = $('messages');
   box.textContent = '';
-  if (!task.messages.length) box.appendChild(el('p', 'muted', 'אין עדיין הודעות במשימה זו.'));
+  if (!task.messages.length) box.appendChild(el('p', 'muted', 'No messages in this task yet.'));
   for (const msg of task.messages) {
     const div = el('div', 'msg author-' + msg.author);
     const head = el('div');

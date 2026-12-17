@@ -7,11 +7,11 @@ services:
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
-      # קוד גישה לאתר ול-API. חובה להגדיר ידנית ב-Render Dashboard.
-      # בלי הקוד הזה כל מי שיש לו את הקישור יכול לקרוא ולכתוב באתר!
+      # Access code for the site and API. Must be set manually in the Render Dashboard.
+      # Without this code, anyone with the link can read and write on the site!
       - key: ACCESS_CODE
         sync: false
-      # תיקיית שמירת הנתונים (קובץ JSON). בתוכנית החינמית הדיסק זמני —
-      # הנתונים עלולים להימחק בכל פריסה מחדש או הפעלה מחדש.
+      # Data storage directory (JSON file). On the free plan the disk is ephemeral —
+      # data may be deleted on every redeploy or restart.
       - key: DATA_DIR
         value: ./data

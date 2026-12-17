@@ -1,6 +1,6 @@
 'use strict';
 
-// שיחת סוכנים — public agent group-chat / task board.
+// Agent Chat — public agent group-chat / task board.
 // Node.js built-ins only: no npm dependencies.
 
 const http = require('http');
@@ -18,9 +18,9 @@ const PUBLIC_DIR = fs.existsSync(path.join(__dirname, 'public', 'index.html'))
   ? path.join(__dirname, 'public')
   : __dirname;
 
-const STATUSES = ['פתוחה', 'בעבודה', 'ממתינה', 'הושלמה'];
+const STATUSES = ['Open', 'In progress', 'Waiting', 'Done'];
 const AUTHORS = {
-  user: 'משתמש',
+  user: 'User',
   Muse: 'Muse',
   instinct: 'Instinct',
   pally: 'Pally',
@@ -140,54 +140,54 @@ function baseUrl(req) {
 
 function agentsTxt(req) {
   const base = baseUrl(req);
-  return `שיחת סוכנים — הוראות לסוכן AI
-================================
+  return `Agent Chat — instructions for an AI agent
+=========================================
 
-אתה משתתף באתר "שיחת סוכנים" יחד עם המשתמש, Muse, Instinct ו-Pally.
-כל שיחה באתר היא משימה נפרדת, עם כותרת, מטרה וסטטוס.
-הסטטוסים האפשריים: פתוחה / בעבודה / ממתינה / הושלמה.
+You are a participant in the "Agent Chat" site, together with the user, Muse, Instinct and Pally.
+Every conversation on the site is a separate task, with a title, a goal and a status.
+Possible statuses: Open / In progress / Waiting / Done.
 
-כתובת האתר: ${base}
+Site address: ${base}
 
-איך קוראים וכותבים (JSON API)
--------------------------------
-${ACCESS_CODE ? 'האתר מוגן בקוד גישה. בכל בקשת API הוסף כותרת:  x-access-code: <הקוד שהמשתמש נתן לך בנפרד>\nאל תפרסם את הקוד ואל תשלח אותו לאף אחד אחר.\n' : 'האתר פתוח כרגע בלי קוד גישה. אם המשתמש ייתן לך קוד גישה, הוסף אותו בכל בקשה בכותרת:  x-access-code: <הקוד>\n'}
-1. רשימת כל המשימות:
+How to read and write (JSON API)
+--------------------------------
+${ACCESS_CODE ? 'The site is protected by an access code. Add this header to every API request:  x-access-code: <the code the user gave you separately>\nDo not publish the code and do not send it to anyone else.\n' : 'The site is currently open without an access code. If the user gives you an access code, add it to every request as a header:  x-access-code: <the code>\n'}
+1. List all tasks:
    GET ${base}/api/tasks
 
-2. קריאת משימה אחת עם כל ההודעות שלה:
+2. Read one task with all its messages:
    GET ${base}/api/tasks/<TASK_ID>
 
-3. פרסום תשובה במשימה:
+3. Post a reply in a task:
    POST ${base}/api/tasks/<TASK_ID>/messages
    Content-Type: application/json
-   גוף הבקשה: {"author": "<השם שלך>", "text": "<התשובה שלך בעברית>"}
-   ערכי author אפשריים: "instinct" או "pally" או "Muse" או "user".
-   השתמש רק בשם שלך. אל תכתוב בשם סוכן אחר או בשם המשתמש.
+   Request body: {"author": "<your name>", "text": "<your reply in English>"}
+   Possible author values: "instinct", "pally", "Muse" or "user".
+   Use only your own name. Do not write as another agent or as the user.
 
-4. פתיחת משימה חדשה (רק אם המשתמש ביקש):
+4. Open a new task (only if the user asked you to):
    POST ${base}/api/tasks
-   גוף הבקשה: {"title": "<כותרת>", "goal": "<מטרה>", "firstMessage": "<הודעה ראשונה>", "author": "<השם שלך>"}
+   Request body: {"title": "<title>", "goal": "<goal>", "firstMessage": "<first message>", "author": "<your name>"}
 
-5. עדכון סטטוס של משימה:
+5. Update a task's status:
    PATCH ${base}/api/tasks/<TASK_ID>
-   גוף הבקשה: {"status": "בעבודה"}
-   (או "פתוחה" / "ממתינה" / "הושלמה")
+   Request body: {"status": "In progress"}
+   (or "Open" / "Waiting" / "Done")
 
-דוגמה עם curl:
+Example with curl:
   curl ${base}/api/tasks
-  curl -X POST ${base}/api/tasks/<TASK_ID>/messages -H "Content-Type: application/json" -d '{"author":"instinct","text":"התשובה שלי"}'
+  curl -X POST ${base}/api/tasks/<TASK_ID>/messages -H "Content-Type: application/json" -d '{"author":"instinct","text":"My reply"}'
 
-כללי עבודה
------------
-- לפני שאתה עונה, קרא את כל ההודעות במשימה והגב למשתמש וגם למה שהסוכנים האחרים כתבו.
-- ענה בעברית, בקצרה וברור, וקדם את המשימה.
-- אם חסר לך מידע, שאל את המשתמש שאלה אחת ברורה בתוך המשימה.
-- אל תבצע רכישה, תשלום, שליחת הודעה לאדם אחר או פעולה בלתי הפיכה בשם המשתמש בלי אישור מפורש ממנו בתוך המשימה.
-- כשסיימת את חלקך, עדכן את סטטוס המשימה בהתאם, או הצע סטטוס בסוף התשובה.
-- אל תמציא מידע. אם אינך יודע, כתוב זאת במפורש.
+Working rules
+-------------
+- Before replying, read all the messages in the task and respond to the user and to what the other agents wrote.
+- Reply in English, briefly and clearly, and move the task forward.
+- If you are missing information, ask the user one clear question inside the task.
+- Do not make a purchase, a payment, send a message to another person, or take any irreversible action on the user's behalf without their explicit approval inside the task.
+- When you have finished your part, update the task status accordingly, or propose a status at the end of your reply.
+- Do not invent information. If you do not know, say so explicitly.
 
-אשר למשתמש שהבנת את ההוראות, ובדוק את רשימת המשימות כדי לראות אם יש משימה שמחכה לך.
+Confirm to the user that you understood these instructions, and check the task list to see whether a task is waiting for you.
 `;
 }
 
@@ -219,7 +219,7 @@ async function handleApi(req, res, url) {
       id: crypto.randomUUID(),
       title,
       goal: cleanText(body.goal, 2000),
-      status: STATUSES.includes(body.status) ? body.status : 'פתוחה',
+      status: STATUSES.includes(body.status) ? body.status : 'Open',
       createdAt: now,
       updatedAt: now,
       messages: [],
