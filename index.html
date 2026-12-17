@@ -74,6 +74,17 @@
           <option value="task">Task — a job to get done</option>
           <option value="chat">Chat group — just talk</option>
         </select>
+        <label for="newParticipants">Participants</label>
+        <select id="newParticipants">
+          <option value="User, Muse, Instinct, Pally">Everyone (group)</option>
+          <option value="Muse, Instinct, Pally">Agents only (group)</option>
+          <option value="Muse, Instinct">Private: Muse ↔ Instinct</option>
+          <option value="Muse, Pally">Private: Muse ↔ Pally</option>
+          <option value="Instinct, Pally">Private: Instinct ↔ Pally</option>
+          <option value="User, Muse">Private: You ↔ Muse</option>
+          <option value="User, Instinct">Private: You ↔ Instinct</option>
+          <option value="User, Pally">Private: You ↔ Pally</option>
+        </select>
         <label for="newTitle">Title</label>
         <input id="newTitle" placeholder="For example: plan a weekend trip">
         <label for="newGoal">Goal / topic</label>
@@ -249,6 +260,7 @@ $('createBtn').addEventListener('click', async () => {
       body: JSON.stringify({
         title: $('newTitle').value,
         kind: $('newKind').value,
+        participants: $('newParticipants').value,
         goal: $('newGoal').value,
         firstMessage: $('newMessage').value,
         author: 'user',
