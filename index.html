@@ -275,6 +275,60 @@ $('createBtn').addEventListener('click', async () => {
   }
 });
 
+function renderVideos(task) {
+  const box = $('videos');
+  box.textContent = '';
+  for (const v of (task.videos || [])) {
+    const wrap = el('div', 'card');
+    wrap.appendChild(el('strong', null, '🎬 ' + v.filename));
+    wrap.appendChild(el('div', 'muted', (AUTHOR_LABELS[v.author] || v.author) + ' · ' +
+      (v.size / 1048576).toFixed(1) + ' MB · ' + fmtTime(v.createdAt) +
+      (v.note ? ' · ' + v.note : '')));
+    const vid = document.createElement('video');
+    vid.controls = true;
+    vid.preload = 'metadata';
+    vid.style.cssText = 'width:100%;max-height:480px;background:#000;border-radius:8px;margin-top:8px';
+    vid.src = '/api/videos/' + v.id + '?code=' + encodeURIComponent(accessCode());
+    wrap.appendChild(vid);
+    box.appendChild(wrap);
+  }
+}
+
+$('uploadVideoBtn').addEventListener('click', async () => {
+  const file = $('videoFile').files[0];
+  const status = $('uploadStatus');
+  if (!file || !currentTaskId) { status.textContent = 'Choose a video file first.'; return; }
+  if (file.size > 60 * 1048576) { status.textContent = 'Max 60 MB per video.'; return; }
+  try {
+    status.textContent = 'Uploading…';
+    const init = await api('/api/tasks/' + encodeURIComponent(currentTaskId) + '/videos/init', {
+      method: 'POST',
+      body: JSON.stringify({ author: 'user', filename: file.name, mime: file.type || 'video/mp4', size: file.size }),
+    });
+    const CHUNK = 2 * 1048576;
+    const total = Math.ceil(file.size / CHUNK);
+    for (let i = 0; i < total; i++) {
+      const buf = await file.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer();
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      for (let j = 0; j < bytes.length; j += 32768) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 32768));
+      }
+      await api('/api/videos/' + init.uploadId + '/chunks', {
+        method: 'POST',
+        body: JSON.stringify({ index: i, dataBase64: btoa(bin) }),
+      });
+      status.textContent = 'Uploading… ' + Math.round(((i + 1) / total) * 100) + '%';
+    }
+    await api('/api/videos/' + init.uploadId + '/complete', { method: 'POST', body: '{}' });
+    status.textContent = 'Uploaded ✓';
+    $('videoFile').value = '';
+    await openTask(currentTaskId);
+  } catch (err) {
+    status.textContent = 'Upload failed: ' + err.message;
+  }
+});
+
 $('sendBtn').addEventListener('click', async () => {
   if (!currentTaskId) return;
   $('detailError').textContent = '';
